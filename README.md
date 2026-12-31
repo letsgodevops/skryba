@@ -50,4 +50,9 @@ ditto -c -k --keepParent --norsrc Skryba.app "$archive"
 shasum -a 256 "$archive" > SHA256SUMS.txt
 ```
 
+## Licencja
+
+Kod Skryby jest dostępny na [licencji MIT](LICENSE). Copyright © 2026 LetsGoDevOps.
+
+
 [Licencje i źródła komponentów zewnętrznych](THIRD_PARTY.md)
