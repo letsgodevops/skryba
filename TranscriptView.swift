@@ -35,11 +35,8 @@ struct TranscriptView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
-                    .background(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 13))
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().frame(width: 48, height: 48).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Transkrypcja").font(.system(size: 20, weight: .semibold))
                     Text("\(model.source)   ·   \(model.language)").foregroundStyle(.secondary)

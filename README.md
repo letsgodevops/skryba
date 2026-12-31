@@ -1,3 +1,5 @@
+<img src="Assets/Skryba.png" width="104" alt="Logo Skryby">
+
 # Skryba
 
 Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku i angielsku. Wykorzystuje ScreenCaptureKit, TinyASR i TinyLID. Po instalacji działa offline.

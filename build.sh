@@ -5,6 +5,13 @@ cd "$(dirname "$0")"
 app="build/Skryba.app"
 res="$app/Contents/Resources"
 mkdir -p "$res" "$app/Contents/MacOS"
+icons="build/Skryba.iconset"
+mkdir -p "$icons"
+for size in 16 32 128 256 512; do
+  sips -Z "$size" Assets/Skryba.png --out "$icons/icon_${size}x${size}.png" >/dev/null
+  sips -Z "$((size * 2))" Assets/Skryba.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$res/Skryba.icns"
 cp Info.plist "$app/Contents/"
 cp engine/LICENSE LICENSE-Silero.txt THIRD_PARTY.md "$res/"
 for name in pl-cs-sk.tzf en-ru-uk.tzf silero_vad.onnx tinylid.bin; do
