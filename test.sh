@@ -3,5 +3,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 say -v Zosia -o build/proba.wav --data-format=LEI16@16000 "Dzień dobry. To jest krótki test rozpoznawania mowy w języku polskim. Dzisiaj w Warszawie świeci słońce."
 say -v Samantha -o build/english.wav --data-format=LEI16@16000 "Good morning. This is a short test of speech recognition in English. Today the sun is shining in London."
-swiftc -swift-version 5 -import-objc-header Bridge.h Test.swift Recognizer.swift Transcript.swift Source.swift Archive.swift engine/target/release/libtinyasr.a -o build/test
+swiftc -swift-version 5 -import-objc-header Bridge.h Test.swift Capture.swift TranscriptView.swift Recognizer.swift Transcript.swift Source.swift Archive.swift engine/target/release/libtinyasr.a -o build/test
 build/test

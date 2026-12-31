@@ -2,7 +2,37 @@ import Foundation
 import AVFoundation
 
 @main struct Test {
-    static func main() async throws {
+    @MainActor static func main() async throws {
+        let confirmed = Capture.stopConfirmation { $0(nil) }
+        for try await _ in confirmed {}
+        var late: (@Sendable (Error?) -> Void)?
+        let missing = Capture.stopConfirmation(timeout: .milliseconds(50)) { late = $0 }
+        do {
+            for try await _ in missing {}
+            fatalError("Missing completion should time out")
+        } catch { precondition(error.localizedDescription.contains("nie potwierdził")) }
+        late?(nil)
+        let failed = Capture.stopConfirmation { $0(CocoaError(.fileWriteUnknown)) }
+        do {
+            for try await _ in failed {}
+            fatalError("Lost stop error")
+        } catch { precondition((error as NSError).code == CocoaError.fileWriteUnknown.rawValue) }
+        print("PASS • stop, timeout, late callback and error")
+        let preview = Preview()
+        precondition(preview.canConfigure && preview.mic && preview.source == .zoom)
+        preview.source = .system
+        precondition(!preview.mic)
+        preview.mic = true
+        preview.source = .slack
+        precondition(preview.mic)
+        preview.busy = "Start"
+        precondition(!preview.canConfigure)
+        preview.started = Date()
+        preview.busy = nil
+        precondition(!preview.canConfigure)
+        preview.started = nil
+        precondition(preview.canConfigure)
+        precondition(Transcript.directory.lastPathComponent == "skryba")
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let session = try Transcript(resources: cwd.appendingPathComponent("build/Skryba.app/Contents/Resources"), language: "auto", source: .slack, folder: tmp)

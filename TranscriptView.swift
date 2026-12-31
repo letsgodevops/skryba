@@ -12,8 +12,14 @@ final class Preview: ObservableObject {
     @Published var follow = true
     @Published var copied = false
     @Published var entries: [Entry] = []
-    @Published var source = "Zoom"
-    @Published var language = "Auto · PL / EN"
+    static let languages = [("auto", "Auto · PL / EN"), ("pl", "Polski"), ("en", "Angielski")]
+    @Published var source = Source.zoom {
+        didSet {
+            if source == .system && oldValue != .system { mic = false }
+        }
+    }
+    @Published var language = "auto"
+    var canConfigure: Bool { started == nil && busy == nil }
     @Published var mic = true
     @Published var heard = Set<Bool>()
     @Published var started: Date?
@@ -39,7 +45,9 @@ struct TranscriptView: View {
                     .resizable().frame(width: 48, height: 48).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Transkrypcja").font(.system(size: 20, weight: .semibold))
-                    Text("\(model.source)   ·   \(model.language)").foregroundStyle(.secondary)
+                    if let saved = model.saved {
+                        Text(saved.deletingPathExtension().lastPathComponent).foregroundStyle(.secondary).truncationMode(.middle)
+                    }
                 }
                 Spacer()
                 if let busy = model.busy {
@@ -56,6 +64,24 @@ struct TranscriptView: View {
                         .foregroundStyle(model.saved == nil ? Color.secondary : .green)
                 }
             }.lineLimit(1).padding(.horizontal, 24).padding(.vertical, 18)
+            HStack(spacing: 12) {
+                Picker("Źródło dźwięku", selection: $model.source) {
+                    ForEach(Source.allCases, id: \.self) { source in
+                        Text(source.rawValue).tag(source)
+                    }
+                }.labelsHidden().help(model.source.scope)
+                Picker("Język", selection: $model.language) {
+                    ForEach(Preview.languages, id: \.0) { code, title in
+                        Text(title).tag(code)
+                    }
+                }.labelsHidden().help("Język transkrypcji")
+                Spacer(minLength: 0)
+                Toggle("Dołącz mój mikrofon", isOn: $model.mic)
+                    .toggleStyle(.switch).controlSize(.small).fixedSize()
+                    .help("Mikrofon działa niezależnie od wyciszenia w aplikacji rozmowy.")
+            }
+            .disabled(!model.canConfigure)
+            .padding(.horizontal, 22).padding(.bottom, 14)
             Divider()
             ZStack {
                 Color(nsColor: .textBackgroundColor)
@@ -65,7 +91,7 @@ struct TranscriptView: View {
                             .font(.system(size: 32, weight: .medium)).foregroundStyle(.indigo)
                             .frame(width: 74, height: 74).background(.indigo.opacity(0.09), in: Circle()).padding(.bottom, 6)
                         Text(live ? "Czekam na wypowiedź" : "Gotowe do transkrypcji").font(.title3.weight(.semibold))
-                        Text(live ? "Tekst pojawi się po krótkiej pauzie." : "Wybierz źródło w menu Skryba i kliknij Start.")
+                        Text(live ? "Tekst pojawi się po krótkiej pauzie." : "Wybierz źródło dźwięku powyżej i kliknij Start.")
                             .foregroundStyle(.secondary)
                     }
                 } else {
@@ -78,8 +104,7 @@ struct TranscriptView: View {
                     signal(true, "Mikrofon")
                     signal(false, "Aplikacja")
                 } else {
-                    Label(model.mic ? "Mikrofon włączony po starcie" : "Mikrofon wyłączony",
-                          systemImage: model.mic ? "mic" : "mic.slash").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                    Label("Lokalnie na Macu", systemImage: "lock").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {

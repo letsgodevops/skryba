@@ -2,7 +2,7 @@ import Foundation
 
 // Accessed only on the capture queue. Only final text is written to disk.
 final class Transcript: @unchecked Sendable {
-    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Skryba", isDirectory: true)
+    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("skryba", isDirectory: true)
     private let file: FileHandle
     private let clock = DateFormatter()
     private let recognizer: Recognizer

@@ -14,12 +14,12 @@ Paczka ma podpis ad hoc, bez certyfikatu Apple Developer ID i notaryzacji. macOS
 
 ## Obsługa
 
-Kliknij ikonę ucha na pasku menu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
+Ustawienia zmienisz w oknie transkrypcji lub pod ikoną ucha na pasku menu, przed rozpoczęciem sesji i po jej zatrzymaniu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
 
 - Uzyskaj zgodę uczestników. Przeglądarka udostępnia dźwięk wszystkich kart. Tryb systemowy obejmuje także inne rozmowy i powiadomienia.
 - Mikrofon działa niezależnie od wyciszenia w aplikacji spotkania. Zamknięcie podglądu nie zatrzymuje sesji. Wybierz **Stop**.
 - Skryba rozdziela głos z mikrofonu i dźwięk aplikacji. Nie identyfikuje poszczególnych uczestników. Zmiana języka w środku wypowiedzi może obniżyć dokładność.
-- Pliki Markdown trafiają do `~/Skryba`. Aplikacja nie zapisuje audio ani obrazu. Historia umożliwia wyszukiwanie w nazwach i treści wszystkich lub zaznaczonych rozmów, zmianę nazw i przenoszenie plików do Kosza.
+- Pliki Markdown trafiają do `~/skryba`. Aplikacja nie zapisuje audio ani obrazu. Historia umożliwia wyszukiwanie w nazwach i treści wszystkich lub zaznaczonych rozmów, zmianę nazw i przenoszenie plików do Kosza.
 
 ## Budowanie ze źródeł
 

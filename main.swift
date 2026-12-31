@@ -2,17 +2,14 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let queue = DispatchQueue(label: "local.tinyasr.zoom.audio", qos: .userInitiated)
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var toggleItem: NSMenuItem!
-    private var source = Source.zoom
-    private var includeMic = true
     private var sources: [NSMenuItem] = []
     private var micItem: NSMenuItem!
     private var choices: [NSMenuItem] = []
-    private var language = "auto"
     private var capture: Capture?
     private var transcript: Transcript?
     private var starting = false
@@ -55,6 +52,7 @@ final class App: NSObject, NSApplicationDelegate {
         window.contentMinSize = NSSize(width: 550, height: 340)
         window.setContentSize(NSSize(width: 730, height: 560))
         window.setFrameAutosaveName("TinyASRPreview")
+        menu.delegate = self
         item.menu = menu
         menu.autoenablesItems = false
         func add(_ name: String, _ action: Selector) -> NSMenuItem {
@@ -75,7 +73,7 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         micItem = add("Dołącz mój mikrofon", #selector(toggleMic))
         menu.addItem(.separator())
-        for (code, title) in [("auto","Automatycznie · PL / EN"), ("pl","Polski"), ("en","Angielski")] {
+        for (code, title) in Preview.languages {
             let entry = add(title, #selector(selectLanguage(_:)))
             entry.representedObject = code
             choices.append(entry)
@@ -92,25 +90,17 @@ final class App: NSObject, NSApplicationDelegate {
 
     @objc private func selectSource(_ sender: NSMenuItem) {
         guard let selected = sender.representedObject as? Source else { return }
-        if selected == .system && source != .system { includeMic = false }
-        source = selected
-        update()
+        preview.source = selected
     }
 
     @objc private func toggleMic() {
-        includeMic.toggle()
-        update()
+        preview.mic.toggle()
     }
 
     private func update() {
         let busy = starting || stopping
         let live = capture != nil
         preview.busy = starting ? "Uruchamianie…" : stopping ? "Zapisywanie…" : nil
-        preview.mic = includeMic
-        if preview.entries.isEmpty {
-            preview.source = source.rawValue
-            preview.language = language == "auto" ? "Auto · PL / EN" : language.uppercased()
-        }
         if let button = item.button {
             let symbol = busy ? "ear.badge.waveform" : live ? "ear.fill" : "ear"
             let label = "Skryba · " + (preview.busy ?? (live ? "Transkrypcja trwa" : "Gotowy"))
@@ -122,21 +112,24 @@ final class App: NSObject, NSApplicationDelegate {
         }
         toggleItem.title = starting ? "Uruchamianie…" : stopping ? "Zapisywanie…" : live ? "■  Stop" : "▶  Start"
         toggleItem.isEnabled = !busy
-        micItem.isEnabled = !busy && !live
-        micItem.state = includeMic ? .on : .off
+        menuNeedsUpdate(menu)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        micItem.isEnabled = preview.canConfigure
+        micItem.state = preview.mic ? .on : .off
         for opt in sources {
-            opt.isEnabled = !busy && !live
-            opt.state = opt.representedObject as? Source == source ? .on : .off
+            opt.isEnabled = preview.canConfigure
+            opt.state = opt.representedObject as? Source == preview.source ? .on : .off
         }
         for opt in choices {
-            opt.isEnabled = !busy && !live
-            opt.state = opt.representedObject as? String == language ? .on : .off
+            opt.isEnabled = preview.canConfigure
+            opt.state = opt.representedObject as? String == preview.language ? .on : .off
         }
     }
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
-        language = sender.representedObject as! String
-        update()
+        if let code = sender.representedObject as? String { preview.language = code }
     }
 
     @objc private func show() {
@@ -191,7 +184,7 @@ final class App: NSObject, NSApplicationDelegate {
     private func rename(_ item: ArchiveItem) {
         let alert = NSAlert()
         alert.messageText = "Zmień nazwę transkrypcji"
-        alert.informativeText = "Zmieni się także nazwa pliku w ~/Skryba."
+        alert.informativeText = "Zmieni się także nazwa pliku w ~/skryba."
         alert.addButton(withTitle: "Zapisz")
         alert.addButton(withTitle: "Anuluj")
         let field = nameField(alert, value: item.title)
@@ -210,7 +203,7 @@ final class App: NSObject, NSApplicationDelegate {
     @objc private func folder() {
         do {
             try FileManager.default.createDirectory(at: Transcript.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            if !NSWorkspace.shared.open(Transcript.directory) { warn("Nie można otworzyć ~/Skryba.") }
+            if !NSWorkspace.shared.open(Transcript.directory) { warn("Nie można otworzyć ~/skryba.") }
         } catch { warn(error.localizedDescription) }
     }
 
@@ -226,15 +219,15 @@ final class App: NSObject, NSApplicationDelegate {
         guard !starting && !stopping else { return }
         if capture != nil { stop(); return }
         let alert = NSAlert()
-        alert.messageText = "Rozpocząć transkrypcję? · \(source.rawValue)"
-        let mic = includeMic ? "Mikrofon Maca będzie aktywny nawet po wyciszeniu w aplikacji rozmowy. Użyj słuchawek, aby uniknąć echa." : "Mikrofon wyłączony."
+        alert.messageText = "Rozpocząć transkrypcję? · \(preview.source.rawValue)"
+        let mic = preview.mic ? "Mikrofon Maca będzie aktywny nawet po wyciszeniu w aplikacji rozmowy. Użyj słuchawek, aby uniknąć echa." : "Mikrofon wyłączony."
         alert.informativeText = """
-        \(source.scope)
+        \(preview.source.scope)
         \(mic)
 
         Uzyskaj zgodę uczestników.
 
-        Tekst zapiszę w ~/Skryba. Zamknięcie podglądu nie zatrzymuje transkrypcji. Wybierz Stop w menu Skryba.
+        Tekst zapiszę w ~/skryba. Zamknięcie podglądu nie zatrzymuje transkrypcji. Wybierz Stop w menu Skryba.
         """
         alert.addButton(withTitle: "Start")
         alert.addButton(withTitle: "Anuluj")
@@ -260,8 +253,8 @@ final class App: NSObject, NSApplicationDelegate {
     private func start(name: String) async {
         do {
             let resources = Bundle.main.resourceURL!
-            let mode = language
-            let selected = source
+            let mode = preview.language
+            let selected = preview.source
             let session = try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Transcript, Error>) in
                 queue.async { reply.resume(with: Result { try Transcript(resources: resources, language: mode, source: selected, name: name) }) }
             }
@@ -299,7 +292,7 @@ final class App: NSObject, NSApplicationDelegate {
                 catch { fail(error.localizedDescription) }
             }, failure: fail)
             capture = input
-            try await input.start(source: selected, includeMic: includeMic)
+            try await input.start(source: selected, includeMic: preview.mic)
             preview.started = Date()
             show()
         } catch { failure = error.localizedDescription }
@@ -313,9 +306,7 @@ final class App: NSObject, NSApplicationDelegate {
         stopping = true
         update()
         Task {
-            do { try await capture?.stop() }
-            catch { failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "\n") }
-            capture = nil
+            let confirmation = await capture?.stop()
             if let session = transcript {
                 do {
                     try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
@@ -326,6 +317,12 @@ final class App: NSObject, NSApplicationDelegate {
                 preview.result = failure != nil ? "Przerwano" : preview.saved == nil ? "Brak tekstu" : "Zapisano"
             }
             preview.started = nil
+            if let confirmation {
+                preview.busy = "Zatrzymywanie…"
+                do { for try await _ in confirmation {} }
+                catch { failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "\n") }
+            }
+            capture = nil
             transcript = nil
             if historyWindow.isVisible { refreshHistory() }
             stopping = false

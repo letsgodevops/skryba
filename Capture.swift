@@ -14,6 +14,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let failure: (String) -> Void
     // Each capture owns one session. All stream state and both converters live on queue.
     private var active: SCStream?
+    private var stopping: SCStream?  // Retain until confirmation or timeout releases this Capture.
     private var sourceExit: DispatchSourceProcess?
     private var failed = false
     private let microphone = AudioResampler()
@@ -84,14 +85,30 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func stop() async throws {
+    func stop() async -> AsyncThrowingStream<Void, Error> {
         let stream = queue.sync { () -> SCStream? in
             sourceExit?.cancel()
             sourceExit = nil
-            defer { active = nil }
-            return active
+            stopping = active
+            active = nil
+            return stopping
         }
-        try await stream?.stopCapture()
+        return Self.stopConfirmation { done in
+            guard let stream else { done(nil); return }
+            stream.stopCapture(completionHandler: done)
+        }
+    }
+
+    // ScreenCaptureKit can tear down its queues without calling the stop completion.
+    // The first finish wins, so a late callback after the deadline is safe.
+    static func stopConfirmation(timeout: DispatchTimeInterval = .seconds(4),
+                                 request: (@escaping @Sendable (Error?) -> Void) -> Void) -> AsyncThrowingStream<Void, Error> {
+        let (events, completion) = AsyncThrowingStream<Void, Error>.makeStream()
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+            completion.finish(throwing: CaptureError("Skryba przestała odbierać dźwięk. macOS nie potwierdził zatrzymania. Jeśli nadal widzisz wskaźnik przechwytywania, zamknij Skrybę."))
+        }
+        request { error in completion.finish(throwing: error) }
+        return events
     }
 
     private func report(_ message: String) {
