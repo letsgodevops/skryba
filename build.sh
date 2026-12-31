@@ -14,7 +14,7 @@ done
 iconutil -c icns "$icons" -o "$res/Skryba.icns"
 cp Info.plist "$app/Contents/"
 cp engine/LICENSE LICENSE-Silero.txt THIRD_PARTY.md "$res/"
-for name in pl-cs-sk.tzf en-ru-uk.tzf silero_vad.onnx tinylid.bin; do
+for name in pl-cs-sk.tzf en-ru-uk.tzf fr-de.tzf silero_vad.onnx tinylid.bin; do
   gzip -dc "engine/models/$name.gz" > "$res/$name"
 done
 swiftc -swift-version 5 -target arm64-apple-macosx15.0 -O -import-objc-header Bridge.h \

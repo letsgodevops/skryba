@@ -40,7 +40,7 @@ final class Recognizer {
                 tinylid_set_vad(lid, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
             }) == 0 else { throw Failure("Nie można wczytać detektora języka lub mowy.") }
         }
-        for (code, file) in [("pl", "pl-cs-sk.tzf"), ("en", "en-ru-uk.tzf")] where language == "auto" || language == code {
+        for (code, file) in [("pl", "pl-cs-sk.tzf"), ("en", "en-ru-uk.tzf"), ("de", "fr-de.tzf")] where language == "auto" || language == code {
             var error = [CChar](repeating: 0, count: 512)
             guard let model = tinyasr_load_file(resources.appendingPathComponent(file).path, vad.path, &error, 512)
             else { throw Failure("Nie można wczytać modelu \(code): \(String(cString: error))") }
@@ -82,7 +82,7 @@ final class Recognizer {
         try [true, false].compactMap { try flush(mic: $0) }
     }
 
-    private func flush(mic: Bool) throws -> Line? {
+    func flush(mic: Bool) throws -> Line? {
         let channel = mic ? microphone : zoom
         let pcm = channel.pcm
         channel.pcm = []
@@ -93,7 +93,7 @@ final class Recognizer {
         if let lid {
             var name = [CChar](repeating: 0, count: 32)
             var probability: Float = 0
-            switch tinylid_detect(lid, pcm, pcm.count, "pl,en", &name, 32, &probability) {
+            switch tinylid_detect(lid, pcm, pcm.count, "pl,en,de", &name, 32, &probability) {
             case 0: return nil
             case 1:
                 if probability >= 0.5 { channel.lastLanguage = String(cString: name) }

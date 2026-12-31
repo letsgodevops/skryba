@@ -3,16 +3,16 @@ import AVFoundation
 
 @main struct Test {
     @MainActor static func main() async throws {
-        let confirmed = Capture.stopConfirmation { $0(nil) }
+        let confirmed = Capture.confirmation { $0(nil) }
         for try await _ in confirmed {}
         var late: (@Sendable (Error?) -> Void)?
-        let missing = Capture.stopConfirmation(timeout: .milliseconds(50)) { late = $0 }
+        let missing = Capture.confirmation(timeout: .milliseconds(50)) { late = $0 }
         do {
             for try await _ in missing {}
             fatalError("Missing completion should time out")
         } catch { precondition(error.localizedDescription.contains("nie potwierdził")) }
         late?(nil)
-        let failed = Capture.stopConfirmation { $0(CocoaError(.fileWriteUnknown)) }
+        let failed = Capture.confirmation { $0(CocoaError(.fileWriteUnknown)) }
         do {
             for try await _ in failed {}
             fatalError("Lost stop error")
@@ -26,13 +26,16 @@ import AVFoundation
         preview.source = .slack
         precondition(preview.mic)
         preview.busy = "Start"
-        precondition(!preview.canConfigure)
+        precondition(!preview.canConfigure && !preview.canChangeMic)
         preview.started = Date()
         preview.busy = nil
-        precondition(!preview.canConfigure)
+        precondition(!preview.canConfigure && preview.canChangeMic)
+        preview.changingMic = true
+        precondition(!preview.canChangeMic && preview.busy == nil)
+        preview.changingMic = false
         preview.started = nil
         precondition(preview.canConfigure)
-        precondition(Transcript.directory.lastPathComponent == "skryba")
+        precondition(Transcript.directory == URL.documentsDirectory.appendingPathComponent("skryba", isDirectory: true))
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let session = try Transcript(resources: cwd.appendingPathComponent("build/Skryba.app/Contents/Resources"), language: "auto", source: .slack, folder: tmp)
@@ -43,25 +46,29 @@ import AVFoundation
         let ids = scoped.flatMap { $0.bundleIDs }
         precondition(Set(ids).count == ids.count)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        func feed(_ mic: Bool, _ name: String) throws {
+        func feed(_ mic: Bool, _ name: String, to session: Transcript, duringSpeech: (() throws -> Void)? = nil) throws {
             let input = try AVAudioFile(forReading: cwd.appendingPathComponent("build/\(name).wav"))
             let buf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 160)!
             while input.framePosition < input.length {
                 try input.read(into: buf)
+                if input.framePosition == 32_000 { try duringSpeech?() }
                 try session.push(mic, Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength))))
             }
         }
-        try feed(true, "proba")
-        try session.push(true, [Float](repeating: 0, count: 16000))
-        let live = try String(contentsOf: session.url, encoding: .utf8)
-        print(live)
-        precondition(live.contains("Ja**") && live.contains("rozpoznawania mowy"))
-        try feed(false, "english")
+        try feed(true, "proba", to: session)
+        try feed(false, "english", to: session) {
+            try session.finishMicrophone()
+            let live = try String(contentsOf: session.url, encoding: .utf8)
+            precondition(live.contains("Ja**") && live.contains("rozpoznawania mowy"))
+            precondition(!live.contains("Pozostali**"))
+        }
+        try feed(true, "german", to: session)
         try session.finish()
         let final = try String(contentsOf: session.url, encoding: .utf8)
-        print(final.dropFirst(live.count))
-        precondition(final.contains("Pozostali**") && final.contains("speech recognition"))
+        print(final)
+        precondition(final.components(separatedBy: "Pozostali**").count == 2 && final.contains("speech recognition"))
         precondition(final.components(separatedBy: "rozpoznawania mowy").count == 2)
+        precondition(final.contains("Freitag") && final.contains("Berlin"))
         let attrs = try FileManager.default.attributesOfItem(atPath: session.url.path)
         precondition(attrs[.posixPermissions] as? Int == 0o600)
         let active = try ArchiveItem.list(in: tmp, excluding: session.url)
@@ -96,6 +103,27 @@ import AVFoundation
         catch is ArchiveError {}
         precondition(FileManager.default.fileExists(atPath: renamed.path))
         print("PASS • full text search, checked scope, title, stale file")
+        let german = try Transcript(resources: cwd.appendingPathComponent("build/Skryba.app/Contents/Resources"), language: "de", source: .zoom, folder: tmp)
+        try feed(false, "german", to: german)
+        try german.finish()
+        let manual = try String(contentsOf: german.url, encoding: .utf8)
+        precondition(manual.contains("Freitag") && manual.contains("Berlin"))
+        print("PASS • German automatic and manual")
+        let old = tmp.appendingPathComponent("skryba", isDirectory: true)
+        let destination = tmp.appendingPathComponent("Documents/skryba", isDirectory: true)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("before".utf8).write(to: old.appendingPathComponent("test.md"))
+        try Transcript.migrate(from: old, to: destination)
+        try Transcript.migrate(from: old, to: destination)
+        precondition(!FileManager.default.fileExists(atPath: old.path))
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("after".utf8).write(to: old.appendingPathComponent("test.md"))
+        try Transcript.migrate(from: old, to: destination)
+        let moved = try Data(contentsOf: destination.appendingPathComponent("test.md"))
+        let untouched = try Data(contentsOf: old.appendingPathComponent("test.md"))
+        precondition(moved == Data("before".utf8) && untouched == Data("after".utf8))
+        print("PASS • Documents migration, repeat and collision")
         print("PASS • history, rename, collision, active exclusion, custom name")
     }
 }

@@ -10,9 +10,10 @@ final class Preview: ObservableObject {
     }
 
     @Published var follow = true
+    @Published var atBottom = true
     @Published var copied = false
     @Published var entries: [Entry] = []
-    static let languages = [("auto", "Auto · PL / EN"), ("pl", "Polski"), ("en", "Angielski")]
+    static let languages = [("auto", "Auto · PL/EN/DE"), ("pl", "Polski"), ("en", "Angielski"), ("de", "Niemiecki")]
     @Published var source = Source.zoom {
         didSet {
             if source == .system && oldValue != .system { mic = false }
@@ -20,6 +21,8 @@ final class Preview: ObservableObject {
     }
     @Published var language = "auto"
     var canConfigure: Bool { started == nil && busy == nil }
+    var canChangeMic: Bool { busy == nil && !changingMic }
+    @Published var changingMic = false
     @Published var mic = true
     @Published var heard = Set<Bool>()
     @Published var started: Date?
@@ -28,9 +31,37 @@ final class Preview: ObservableObject {
     @Published var saved: URL?
 }
 
+// Keep both states visible even when the meeting app has focus.
+private struct TranscriptSwitch: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                configuration.label
+                Capsule()
+                    .fill(configuration.isOn ? Color.blue : Color.gray)
+                    .frame(width: 40, height: 22)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(.white).frame(width: 18, height: 18).padding(2)
+                    }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.6)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+        }
+    }
+}
+
 struct TranscriptView: View {
     @ObservedObject var model: Preview
     let history: () -> Void
+    let setMic: (Bool) -> Void
     let toggle: () -> Void
     let folder: () -> Void
 
@@ -50,6 +81,9 @@ struct TranscriptView: View {
                     }
                 }
                 Spacer()
+                Toggle("Auto-scroll", isOn: $model.follow)
+                    .toggleStyle(TranscriptSwitch()).fixedSize()
+                    .help("Przewijaj automatycznie do najnowszej wypowiedzi")
                 if let busy = model.busy {
                     ProgressView().controlSize(.small)
                     Text(busy)
@@ -69,18 +103,18 @@ struct TranscriptView: View {
                     ForEach(Source.allCases, id: \.self) { source in
                         Text(source.rawValue).tag(source)
                     }
-                }.labelsHidden().help(model.source.scope)
+                }.labelsHidden().disabled(!model.canConfigure).help(model.source.scope)
                 Picker("Język", selection: $model.language) {
                     ForEach(Preview.languages, id: \.0) { code, title in
                         Text(title).tag(code)
                     }
-                }.labelsHidden().help("Język transkrypcji")
+                }.labelsHidden().disabled(!model.canConfigure).help("Język transkrypcji")
                 Spacer(minLength: 0)
-                Toggle("Dołącz mój mikrofon", isOn: $model.mic)
-                    .toggleStyle(.switch).controlSize(.small).fixedSize()
+                Toggle("Dołącz mój mikrofon", isOn: Binding(get: { model.mic }, set: setMic))
+                    .disabled(!model.canChangeMic)
+                    .toggleStyle(TranscriptSwitch()).fixedSize()
                     .help("Mikrofon działa niezależnie od wyciszenia w aplikacji rozmowy.")
             }
-            .disabled(!model.canConfigure)
             .padding(.horizontal, 22).padding(.bottom, 14)
             Divider()
             ZStack {
@@ -164,12 +198,21 @@ struct TranscriptView: View {
                 }.padding(.horizontal, 26).padding(.top, 24)
             }
             .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 36 }
-                action: { _, bottom in model.follow = bottom }
-            .onChange(of: model.entries.count) { _, _ in
+                action: { _, bottom in model.atBottom = bottom }
+            .onScrollPhaseChange { old, phase, context in
+                if phase == .idle && (old == .interacting || old == .decelerating) &&
+                    context.geometry.visibleRect.maxY < context.geometry.contentSize.height - 36 {
+                    model.follow = false
+                }
+            }
+            .onChange(of: model.follow) { _, enabled in
+                if enabled { reader.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: model.entries.count, initial: true) { _, _ in
                 if model.follow { reader.scrollTo("end", anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {
-                if !model.follow {
+                if !model.atBottom && !model.follow {
                     Button { reader.scrollTo("end", anchor: .bottom) } label: {
                         Label("Najnowsza wypowiedź", systemImage: "arrow.down")
                     }.controlSize(.large).padding(.bottom, 12)

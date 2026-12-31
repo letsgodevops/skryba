@@ -2,7 +2,24 @@ import Foundation
 
 // Accessed only on the capture queue. Only final text is written to disk.
 final class Transcript: @unchecked Sendable {
-    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("skryba", isDirectory: true)
+    static let directory = URL.documentsDirectory.appendingPathComponent("skryba", isDirectory: true)
+    static var displayPath: String { (directory.path as NSString).abbreviatingWithTildeInPath }
+
+    static func migrate(from old: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: old.path), !fm.fileExists(atPath: destination.path) else { return }
+        let info = try old.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard info.isDirectory == true, info.isSymbolicLink != true else { return }
+        let files = try fm.contentsOfDirectory(at: old, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        for file in files where file.lastPathComponent != ".DS_Store" {
+            let attrs = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard file.pathExtension.lowercased() == "md", attrs.isRegularFile == true, attrs.isSymbolicLink != true else {
+                throw ArchiveError("Folder ~/skryba zawiera inne pliki. Pozostawiono go bez zmian.")
+            }
+        }
+        try fm.moveItem(at: old, to: destination)
+    }
+
     private let file: FileHandle
     private let clock = DateFormatter()
     private let recognizer: Recognizer
@@ -43,6 +60,10 @@ final class Transcript: @unchecked Sendable {
     func push(_ mic: Bool, _ samples: [Float]) throws {
         guard !closed else { return }
         try append(recognizer.push(mic: mic, samples: samples))
+    }
+
+    func finishMicrophone() throws {
+        if !closed, let line = try recognizer.flush(mic: true) { try append([line]) }
     }
 
     func finish() throws {

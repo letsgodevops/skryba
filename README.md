@@ -2,7 +2,7 @@
 
 # Skryba
 
-Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku i angielsku. Wykorzystuje ScreenCaptureKit, TinyASR i TinyLID. Po instalacji działa offline.
+Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku, angielsku i niemiecku. Wykorzystuje ScreenCaptureKit, TinyASR i TinyLID. Po instalacji działa offline.
 
 ## Instalacja
 
@@ -14,16 +14,18 @@ Paczka ma podpis ad hoc, bez certyfikatu Apple Developer ID i notaryzacji. macOS
 
 ## Obsługa
 
-Ustawienia zmienisz w oknie transkrypcji lub pod ikoną ucha na pasku menu, przed rozpoczęciem sesji i po jej zatrzymaniu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
+Ustawienia zmienisz w oknie transkrypcji lub pod ikoną ucha na pasku menu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
 
+- **Auto-scroll** przewija podgląd do najnowszej wypowiedzi. Przewinięcie w górę wyłącza tę opcję. Włącz ją ponownie, aby wrócić do bieżącego tekstu.
 - Uzyskaj zgodę uczestników. Przeglądarka udostępnia dźwięk wszystkich kart. Tryb systemowy obejmuje także inne rozmowy i powiadomienia.
+- **Dołącz mój mikrofon** możesz przełączać także podczas transkrypcji w obu miejscach. Skryba zapisze końcówkę wypowiedzi i będzie dalej zapisywać dźwięk aplikacji w tym samym pliku. Źródło i język można zmienić po zatrzymaniu sesji.
 - Mikrofon działa niezależnie od wyciszenia w aplikacji spotkania. Zamknięcie podglądu nie zatrzymuje sesji. Wybierz **Stop**.
 - Skryba rozdziela głos z mikrofonu i dźwięk aplikacji. Nie identyfikuje poszczególnych uczestników. Zmiana języka w środku wypowiedzi może obniżyć dokładność.
-- Pliki Markdown trafiają do `~/skryba`. Aplikacja nie zapisuje audio ani obrazu. Historia umożliwia wyszukiwanie w nazwach i treści wszystkich lub zaznaczonych rozmów, zmianę nazw i przenoszenie plików do Kosza.
+- Pliki Markdown trafiają do systemowego folderu Dokumenty, do `~/Documents/skryba`. Przy uruchomieniu Skryba przenosi poprzedni folder `~/skryba`, jeśli zawiera wyłącznie zapisy Markdown i folder docelowy jeszcze nie istnieje. Jeśli synchronizujesz Dokumenty z iCloud, synchronizacja obejmie także transkrypcje. Aplikacja nie zapisuje audio ani obrazu. Historia umożliwia wyszukiwanie w nazwach i treści wszystkich lub zaznaczonych rozmów, zmianę nazw i przenoszenie plików do Kosza.
 
 ## Budowanie ze źródeł
 
-Potrzebujesz Apple Silicon, narzędzi Xcode Command Line Tools z SDK macOS 15 lub nowszym oraz stabilnego Rust z Cargo obsługującego edycję 2024. Testy korzystają z głosów systemowych Zosia i Samantha.
+Potrzebujesz Apple Silicon, narzędzi Xcode Command Line Tools z SDK macOS 15 lub nowszym oraz stabilnego Rust z Cargo obsługującego edycję 2024. Testy korzystają z głosów systemowych Zosia, Samantha i Anna.
 
 ```sh
 ./setup.sh
@@ -32,7 +34,7 @@ Potrzebujesz Apple Silicon, narzędzi Xcode Command Line Tools z SDK macOS 15 lu
 open build/Skryba.app
 ```
 
-Skrypt przygotowawczy pobiera wskazaną wersję silnika i cztery potrzebne modele z GitHub. Kompilacja działa offline. Testy używają syntetycznej mowy i plików tymczasowych. Nie wymagają spotkania ani dostępu do mikrofonu.
+Skrypt przygotowawczy pobiera wskazaną wersję silnika i pięć potrzebnych modeli z GitHub. Kompilacja działa offline. Testy używają syntetycznej mowy i plików tymczasowych. Nie wymagają spotkania ani dostępu do mikrofonu.
 
 ## Paczka wydania
 

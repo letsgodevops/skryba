@@ -15,15 +15,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.69</string>
+	<string>1.6.73</string>
 	<key>CFBundleVersion</key>
-	<string>15</string>
+	<string>19</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Dźwięk wybranej aplikacji lub całego Maca trafia do lokalnej transkrypcji.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Skryba zapisuje i odczytuje transkrypcje w podfolderze skryba w Dokumentach.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Twój głos trafia do lokalnej transkrypcji jako „Ja”, także po wyciszeniu w aplikacji rozmowy.</string>
 	<key>NSScreenCaptureUsageDescription</key>

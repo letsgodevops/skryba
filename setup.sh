@@ -20,5 +20,5 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   exit 1
 fi
 git sparse-checkout set --no-cone /Cargo.toml /LICENSE /src/ /include/ \
-  /models/pl-cs-sk.tzf.gz /models/en-ru-uk.tzf.gz /models/silero_vad.onnx.gz /models/tinylid.bin.gz
+  /models/pl-cs-sk.tzf.gz /models/en-ru-uk.tzf.gz /models/fr-de.tzf.gz /models/silero_vad.onnx.gz /models/tinylid.bin.gz
 git checkout --detach "$revision"

@@ -38,11 +38,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            try Transcript.migrate(from: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("skryba", isDirectory: true),
+                                   to: Transcript.directory)
+        } catch {
+            warn("Nie udało się przenieść historii do \(Transcript.displayPath). \(error.localizedDescription)")
+        }
         window.title = "Skryba"
         window.isReleasedWhenClosed = false
         window.center()
         let host = NSHostingView(rootView: TranscriptView(model: preview,
             history: { [weak self] in self?.showHistory() },
+            setMic: { [weak self] in self?.setMic($0) },
             toggle: { [weak self] in self?.toggle() }, folder: { [weak self] in
                 if let saved = self?.preview.saved { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
                 else { self?.folder() }
@@ -94,7 +101,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleMic() {
-        preview.mic.toggle()
+        setMic(!preview.mic)
+    }
+
+    private func setMic(_ enabled: Bool) {
+        guard preview.canChangeMic, enabled != preview.mic else { return }
+        guard let input = capture else {
+            preview.mic = enabled
+            return
+        }
+        preview.changingMic = true
+        menuNeedsUpdate(menu)
+        Task {
+            do {
+                try await input.setMicrophone(enabled)
+                guard capture === input, !stopping else { return }
+                preview.mic = enabled
+            } catch {
+                guard capture === input, !stopping else { return }
+                preview.mic = false
+                warn(error.localizedDescription)
+            }
+            preview.changingMic = false
+            menuNeedsUpdate(menu)
+        }
     }
 
     private func update() {
@@ -116,7 +146,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        micItem.isEnabled = preview.canConfigure
+        micItem.isEnabled = preview.canChangeMic
         micItem.state = preview.mic ? .on : .off
         for opt in sources {
             opt.isEnabled = preview.canConfigure
@@ -184,7 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rename(_ item: ArchiveItem) {
         let alert = NSAlert()
         alert.messageText = "Zmień nazwę transkrypcji"
-        alert.informativeText = "Zmieni się także nazwa pliku w ~/skryba."
+        alert.informativeText = "Zmieni się także nazwa pliku w \(Transcript.displayPath)."
         alert.addButton(withTitle: "Zapisz")
         alert.addButton(withTitle: "Anuluj")
         let field = nameField(alert, value: item.title)
@@ -203,7 +233,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func folder() {
         do {
             try FileManager.default.createDirectory(at: Transcript.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            if !NSWorkspace.shared.open(Transcript.directory) { warn("Nie można otworzyć ~/skryba.") }
+            if !NSWorkspace.shared.open(Transcript.directory) { warn("Nie można otworzyć \(Transcript.displayPath).") }
         } catch { warn(error.localizedDescription) }
     }
 
@@ -227,7 +257,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         Uzyskaj zgodę uczestników.
 
-        Tekst zapiszę w ~/skryba. Zamknięcie podglądu nie zatrzymuje transkrypcji. Wybierz Stop w menu Skryba.
+        Tekst zapiszę w \(Transcript.displayPath). Zamknięcie podglądu nie zatrzymuje transkrypcji. Wybierz Stop w menu Skryba.
         """
         alert.addButton(withTitle: "Start")
         alert.addButton(withTitle: "Anuluj")
@@ -259,7 +289,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 queue.async { reply.resume(with: Result { try Transcript(resources: resources, language: mode, source: selected, name: name) }) }
             }
             transcript = session
-            preview.follow = true
+            preview.atBottom = true
             preview.copied = false
             preview.entries.removeAll()
             preview.saved = nil
@@ -290,6 +320,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 do { try session.push(mic, samples) }
                 catch { fail(error.localizedDescription) }
+            }, onMute: { [weak self] in
+                detected.remove(true)
+                DispatchQueue.main.async {
+                    guard let self, self.transcript === session else { return }
+                    self.preview.heard.remove(true)
+                }
+                try session.finishMicrophone()
             }, failure: fail)
             capture = input
             try await input.start(source: selected, includeMic: preview.mic)
@@ -322,6 +359,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do { for try await _ in confirmation {} }
                 catch { failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "\n") }
             }
+            preview.changingMic = false
             capture = nil
             transcript = nil
             if historyWindow.isVisible { refreshHistory() }
