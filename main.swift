@@ -88,6 +88,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choices.append(entry)
         }
         menu.addItem(.separator())
+        _ = add("O Skrybie", #selector(showAbout))
         _ = add("Zakończ Skryba", #selector(quit))
         update()
     }
@@ -95,6 +96,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
         return true
+    }
+
+    private lazy var aboutPanel: NSPanel = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let content = VStack(spacing: 8) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().frame(width: 88, height: 88).accessibilityHidden(true)
+            Text("Skryba").font(.title.bold())
+            Text("Wersja \(version)").foregroundStyle(.secondary)
+            Link(destination: URL(string: "https://github.com/letsgodevops/skryba")!) {
+                Label("Skryba na GitHubie", systemImage: "arrow.up.right.square")
+            }.padding(.top, 8)
+        }.padding(28).frame(width: 300)
+        let panel = NSPanel(contentViewController: NSHostingController(rootView: content))
+        panel.title = "O Skrybie"
+        panel.styleMask = [.titled, .closable]
+        panel.isReleasedWhenClosed = false
+        panel.center()
+        return panel
+    }()
+
+    @objc private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        aboutPanel.makeKeyAndOrderFront(nil)
     }
 
     @objc private func selectSource(_ sender: NSMenuItem) {

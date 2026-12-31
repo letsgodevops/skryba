@@ -16,7 +16,7 @@ final class Preview: ObservableObject {
         let id = UUID()
         let source: String
         let target: String
-        let index: Int?  // nil prepares the language pair without sending text
+        let index: Int?  // A manual package download has no associated utterance.
         var pair: String { "\(source.uppercased()) → \(target.uppercased())" }
     }
 
@@ -27,11 +27,21 @@ final class Preview: ObservableObject {
         didSet { if target != oldValue { cancelTranslations() } }
     }
     @Published private(set) var jobs: [Job] = []
+    @Published var showPackages = false
+    @Published var packageStates: [String: LanguageAvailability.Status] = [:]
+    @Published var missingPackage: Job?
+    @Published private(set) var download: Job?
+    @Published private(set) var downloadFailed = false
+    private var prompted = Set<String>()
     @Published var notice: String?
     @Published private(set) var translatedCount = 0
 
     private func cancelTranslations() {
         jobs.removeAll()
+        missingPackage = nil
+        download = nil
+        downloadFailed = false
+        prompted.removeAll()
         notice = nil
     }
 
@@ -51,27 +61,60 @@ final class Preview: ObservableObject {
         jobs.append(Job(source: language, target: target, index: entries.count - 1))
     }
 
-    func prepare(_ source: String) {
-        guard jobs.isEmpty, source != target else { return }
+    func openLanguageSettings() {
+        if !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension")!) {
+            notice = "Otwórz Ustawienia systemowe › Ogólne › Język i region."
+        }
+    }
+
+    func dismissNotice() {
         notice = nil
-        jobs.append(Job(source: source, target: target, index: nil))
+        downloadFailed = false
+    }
+
+    func packageMissing(_ job: Job) {
+        guard jobs.first?.id == job.id else { return }
+        jobs.removeFirst()
+        guard download == nil, missingPackage == nil, !downloadFailed else { return }
+        notice = "\(job.pair) · Brak pakietu offline. Pobierz go w menu Pakiety."
+        if prompted.insert(job.pair).inserted { missingPackage = job }
+    }
+
+    func prepare(_ source: String, retry: Job? = nil) {
+        guard download == nil, source != target else { return }
+        if let retry, missingPackage?.id != retry.id && !prompted.contains(retry.pair) { return }
+        missingPackage = nil
+        notice = nil
+        downloadFailed = false
+        download = Job(source: source, target: target, index: retry?.index)
+    }
+
+    func finishDownload(_ job: Job, error: String? = nil) {
+        guard download?.id == job.id else { return }
+        download = nil
+        if let error {
+            downloadFailed = true
+            notice = "\(job.pair) · \(error) Sprawdź języki tłumaczenia w sekcji Język i region."
+            return
+        }
+        notice = "\(job.pair) · Pakiety gotowe"
+        if let index = job.index, translating {
+            jobs.insert(Job(source: job.source, target: job.target, index: index), at: jobs.isEmpty ? 0 : 1)
+        }
     }
 
     func complete(_ job: Job, text: String) {
-        guard jobs.first?.id == job.id else { return }
-        if let index = job.index {
-            entries[index].translation = "\(job.target.uppercased()) · \(text)"
-            translatedCount += 1
-        } else {
-            notice = "\(job.pair) · Pakiety gotowe"
-        }
+        guard jobs.first?.id == job.id, let index = job.index else { return }
+        entries[index].translation = "\(job.target.uppercased()) · \(text)"
+        translatedCount += 1
+        if notice?.hasPrefix(job.pair) == true { notice = nil }
         jobs.removeFirst()
     }
 
     func translationFailed(_ job: Job, message: String) {
         guard jobs.first?.id == job.id else { return }
-        translating = false
-        notice = "\(job.pair) · \(message) Tłumaczenie wyłączone. Oryginał pozostaje dostępny."
+        jobs.removeFirst()
+        notice = "\(job.pair) · \(message)"
     }
 
     var bilingualMarkdown: String {
@@ -124,6 +167,57 @@ private struct TranscriptSwitch: ToggleStyle {
         .opacity(enabled ? 1 : 0.6)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+        }
+    }
+}
+
+private struct PackageStatus: View {
+    @ObservedObject var model: Preview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Pakiety Apple Translation").font(.headline)
+            ForEach(Preview.languages.dropFirst().filter { $0.0 != model.target }, id: \.0) { code, title in
+                HStack {
+                    Text("\(title) → \(model.target.uppercased())")
+                    Spacer()
+                    if model.packageStates[code] == .installed {
+                        Label("Gotowe", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else if model.download?.source == code {
+                        ProgressView().controlSize(.small)
+                        Text("Przygotowywanie…")
+                    } else if model.packageStates[code] == .supported {
+                        Text("Brak pakietu").foregroundStyle(.secondary)
+                        Button("Pobierz") {
+                            model.showPackages = false
+                            model.prepare(code)
+                        }.disabled(model.download != nil)
+                    } else if model.packageStates[code] == .unsupported {
+                        Text("Nieobsługiwane")
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+            Divider()
+            Text("Postęp pobierania sprawdzisz w ustawieniach macOS w sekcji Języki tłumaczenia (Translation Languages).")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Otwórz ustawienia języków…") { model.openLanguageSettings() }
+        }
+        .padding(18).frame(width: 360)
+        .task(id: model.target) {
+            model.packageStates = [:]
+            let target = Locale.Language(identifier: model.target)
+            while !Task.isCancelled {
+                let availability = LanguageAvailability()
+                for (code, _) in Preview.languages.dropFirst() where code != model.target {
+                    let status = await availability.status(from: .init(identifier: code), to: target)
+                    guard !Task.isCancelled else { return }
+                    model.packageStates[code] = status
+                }
+                if !model.packageStates.values.contains(.supported) { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
         }
     }
 }
@@ -234,6 +328,11 @@ struct TranscriptView: View {
         }.background(Color(nsColor: .windowBackgroundColor))
     }
 
+    private var settingsButton: some View {
+        Button("Ustawienia…") { model.openLanguageSettings() }
+            .help("Wybierz Translation Languages, aby zobaczyć postęp pobierania")
+    }
+
     private var translationControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -245,48 +344,82 @@ struct TranscriptView: View {
                     }
                 }.fixedSize()
                 Spacer()
-                if let job = model.jobs.first {
-                    ProgressView().controlSize(.small)
-                    Text(job.pair).foregroundStyle(.secondary)
-                } else if model.translatedCount > 0 && model.saved != nil && model.canConfigure {
+                if model.translatedCount > 0 && model.saved != nil && model.canConfigure && model.jobs.isEmpty && model.download == nil {
                     Button("Zapisz kopię", action: saveTranslation)
                         .help("Zapisz oryginał z tłumaczeniami w historii")
-                } else {
-                    Menu("Pakiety") {
-                        ForEach(Preview.languages.dropFirst().filter { $0.0 != model.target }, id: \.0) { code, title in
-                            Button("\(title) → \(model.target.uppercased())") { model.prepare(code) }
-                        }
-                    }.fixedSize().help("Przygotuj pakiety Apple Translation przed spotkaniem")
+                } else if let job = model.jobs.first {
+                    ProgressView().controlSize(.small)
+                    Text(job.pair).foregroundStyle(.secondary)
+                }
+                Button("Pakiety") { model.showPackages.toggle() }
+                    .popover(isPresented: $model.showPackages) {
+                        PackageStatus(model: model)
+                    }
+            }
+            if let job = model.download {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("\(job.pair) · Oczekiwanie na instalację pakietów Apple")
+                    Spacer()
+                    settingsButton
                 }
             }
             if let notice = model.notice {
                 HStack {
                     Text(notice).font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button { model.notice = nil } label: { Image(systemName: "xmark") }
+                    if model.downloadFailed { settingsButton }
+                    Button { model.dismissNotice() } label: { Image(systemName: "xmark") }
                         .buttonStyle(.plain).accessibilityLabel("Zamknij komunikat")
                 }
             }
         }
         .padding(.horizontal, 22).padding(.bottom, 12)
+        .alert(item: $model.missingPackage) { job in
+            Alert(title: Text("Pobrać pakiety tłumaczenia \(job.pair)?"),
+                  message: Text("Apple Translation potrzebuje dodatkowych danych do pracy offline. Pobranie wymaga internetu. Transkrypcja trwa dalej."),
+                  primaryButton: .default(Text("Pobierz")) { model.prepare(job.source, retry: job) },
+                  secondaryButton: .cancel(Text("Nie teraz")))
+        }
         .background {
             if let job = model.jobs.first {
                 let source = Locale.Language(identifier: job.source)
                 let target = Locale.Language(identifier: job.target)
                 Color.clear
                     .translationTask(source: source, target: target) { session in
-                        guard model.jobs.first?.id == job.id else { return }
+                        let status = await LanguageAvailability().status(from: source, to: target)
+                        guard model.jobs.first?.id == job.id, let index = job.index, !Task.isCancelled else { return }
+                        guard status != .unsupported else {
+                            model.translationFailed(job, message: "macOS nie obsługuje tej pary języków.")
+                            return
+                        }
+                        guard status == .installed else {
+                            model.packageMissing(job)
+                            return
+                        }
                         do {
-                            if let index = job.index {
-                                let result = try await session.translate(model.entries[index].text)
-                                model.complete(job, text: result.targetText)
-                            } else {
-                                try await session.prepareTranslation()
-                                model.complete(job, text: "")
-                            }
+                            let result = try await session.translate(model.entries[index].text)
+                            model.complete(job, text: result.targetText)
                         } catch {
                             guard !Task.isCancelled else { return }
-                            model.translationFailed(job, message: "Sprawdź pakiety Apple Translation. " + error.localizedDescription)
+                            model.translationFailed(job, message: error.localizedDescription)
+                        }
+                    }
+                    .id(job.id)
+            }
+            // A package download must not block translation of installed languages.
+            if let job = model.download {
+                let source = Locale.Language(identifier: job.source)
+                let target = Locale.Language(identifier: job.target)
+                Color.clear
+                    .translationTask(source: source, target: target) { session in
+                        do {
+                            try await session.prepareTranslation()
+                            let status = await LanguageAvailability().status(from: source, to: target)
+                            model.finishDownload(job, error: status == .installed ? nil : "macOS nie potwierdził instalacji.")
+                        } catch {
+                            guard !Task.isCancelled else { return }
+                            model.finishDownload(job, error: error.localizedDescription)
                         }
                     }
                     .id(job.id)

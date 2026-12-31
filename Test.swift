@@ -91,13 +91,36 @@ import AVFoundation
         precondition(permissions[.posixPermissions] as? Int == 0o600)
         try FileManager.default.removeItem(at: copy)
         preview.prepare("en")
-        let stale = preview.jobs.first!
+        let stale = preview.download!
         preview.target = "de"
-        preview.complete(stale, text: "")
+        preview.finishDownload(stale)
         precondition(preview.jobs.isEmpty && preview.notice == nil)
         preview.append(.init(time: "10:00", speaker: "Ja", text: "Hello"), language: "en")
+        preview.append(.init(time: "10:01", speaker: "Ja", text: "Cześć"), language: "pl")
         preview.translationFailed(preview.jobs.first!, message: "Test")
-        precondition(!preview.translating && preview.entries.last?.text == "Hello" && preview.notice != nil)
+        precondition(preview.translating && preview.entries.dropLast().last?.text == "Hello" && preview.notice != nil)
+        precondition(preview.jobs.count == 1 && preview.jobs.first?.source == "pl")
+        preview.complete(preview.jobs.first!, text: "Hallo")
+        precondition(preview.entries.last?.translation == "DE · Hallo" && preview.jobs.isEmpty)
+        preview.target = "pl"
+        let germanEntry = Preview.Entry(time: "10:02", speaker: "Ja", text: "Guten Morgen")
+        preview.append(germanEntry, language: "de")
+        preview.packageMissing(preview.jobs.first!)
+        let prompt = preview.missingPackage!
+        preview.missingPackage = nil
+        preview.append(.init(time: "10:03", speaker: "Ja", text: "Danke"), language: "de")
+        preview.packageMissing(preview.jobs.first!)
+        precondition(preview.missingPackage == nil && preview.translating)
+        preview.prepare("de", retry: prompt)
+        preview.append(.init(time: "10:04", speaker: "Ja", text: "Hello"), language: "en")
+        let current = preview.jobs.first!
+        preview.finishDownload(preview.download!)
+        preview.complete(current, text: "Cześć")
+        preview.complete(preview.jobs.first!, text: "Dzień dobry")
+        precondition(preview.entries.first { $0.id == germanEntry.id }?.translation == "PL · Dzień dobry")
+        preview.prepare("de")
+        preview.finishDownload(preview.download!, error: "Test")
+        precondition(preview.downloadFailed && preview.translating && preview.jobs.isEmpty)
         print("PASS • translation routing, copy, target change and failure")
         let attrs = try FileManager.default.attributesOfItem(atPath: session.url.path)
         precondition(attrs[.posixPermissions] as? Int == 0o600)
