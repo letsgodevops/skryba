@@ -1,6 +1,7 @@
 import Foundation
 
 struct Line {
+    let language: String
     let mic: Bool
     let text: String
 }
@@ -116,6 +117,6 @@ final class Recognizer {
                 text += word.text
             }
         }
-        return text.isEmpty ? nil : Line(mic: mic, text: text)
+        return text.isEmpty ? nil : Line(language: code, mic: mic, text: text)
     }
 }

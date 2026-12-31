@@ -26,7 +26,7 @@ final class Transcript: @unchecked Sendable {
     let url: URL
     private let playbackLabel: String
     private var closed = false
-    var display: (String, String, String) -> Void = { _, _, _ in }
+    var display: (String, String, Line) -> Void = { _, _, _ in }
 
     init(resources: URL, language: String, source: Source, name: String = "", folder: URL = directory) throws {
         playbackLabel = source == .system ? "Mac" : "Pozostali"
@@ -37,11 +37,31 @@ final class Transcript: @unchecked Sendable {
         let stamp = clock.string(from: Date())
         let automatic = "\(source.rawValue) \(stamp) \(UUID().uuidString.prefix(6))"
         url = try ArchiveItem.path(name.isEmpty ? automatic : name, in: folder)
+        file = try Self.createFile(url)
+        clock.dateFormat = "HH:mm:ss"
+    }
+
+    private static func createFile(_ url: URL) throws -> FileHandle {
         let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         if fd < 0 && errno == EEXIST { throw ArchiveError.duplicate }
         guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-        file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        clock.dateFormat = "HH:mm:ss"
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    static func saveCopy(_ body: String, to url: URL) throws {
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
+        let handle = try createFile(temp)
+        do {
+            try handle.write(contentsOf: Data("# \(url.deletingPathExtension().lastPathComponent)\n\n\(body)".utf8))
+            try handle.close()
+            guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
+                if errno == EEXIST { throw ArchiveError.duplicate }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        } catch {
+            try FileManager.default.removeItem(at: temp)
+            throw error
+        }
     }
 
     private func append(_ lines: [Line]) throws {
@@ -49,7 +69,7 @@ final class Transcript: @unchecked Sendable {
             let time = clock.string(from: Date())
             let speaker = line.mic ? "Ja" : playbackLabel
             let entry = "**\(time) · \(speaker)**  \n\(line.text)\n\n"
-            display(time, speaker, line.text)
+            display(time, speaker, line)
             if try file.offset() == 0 {
                 try file.write(contentsOf: Data("# \(url.deletingPathExtension().lastPathComponent)\n\n".utf8))
             }

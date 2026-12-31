@@ -1,4 +1,5 @@
 import SwiftUI
+import Translation
 
 @MainActor
 final class Preview: ObservableObject {
@@ -7,6 +8,75 @@ final class Preview: ObservableObject {
         let time: String
         let speaker: String
         let text: String
+        var translation: String?
+        var body: String { text + (translation.map { "\n" + $0 } ?? "") }
+    }
+
+    struct Job: Identifiable {
+        let id = UUID()
+        let source: String
+        let target: String
+        let index: Int?  // nil prepares the language pair without sending text
+        var pair: String { "\(source.uppercased()) → \(target.uppercased())" }
+    }
+
+    @Published var translating = false {
+        didSet { if !translating { cancelTranslations() } }
+    }
+    @Published var target = "pl" {
+        didSet { if target != oldValue { cancelTranslations() } }
+    }
+    @Published private(set) var jobs: [Job] = []
+    @Published var notice: String?
+    @Published private(set) var translatedCount = 0
+
+    private func cancelTranslations() {
+        jobs.removeAll()
+        notice = nil
+    }
+
+    func clearEntries() {
+        cancelTranslations()
+        translatedCount = 0
+        entries.removeAll()
+    }
+
+    func append(_ entry: Entry, language: String) {
+        entries.append(entry)
+        guard translating, language != target else { return }
+        guard jobs.count < 32 else {
+            notice = "Tłumaczenie nie nadąża. Pominięto część wypowiedzi."
+            return
+        }
+        jobs.append(Job(source: language, target: target, index: entries.count - 1))
+    }
+
+    func prepare(_ source: String) {
+        guard jobs.isEmpty, source != target else { return }
+        notice = nil
+        jobs.append(Job(source: source, target: target, index: nil))
+    }
+
+    func complete(_ job: Job, text: String) {
+        guard jobs.first?.id == job.id else { return }
+        if let index = job.index {
+            entries[index].translation = "\(job.target.uppercased()) · \(text)"
+            translatedCount += 1
+        } else {
+            notice = "\(job.pair) · Pakiety gotowe"
+        }
+        jobs.removeFirst()
+    }
+
+    func translationFailed(_ job: Job, message: String) {
+        guard jobs.first?.id == job.id else { return }
+        translating = false
+        notice = "\(job.pair) · \(message) Tłumaczenie wyłączone. Oryginał pozostaje dostępny."
+    }
+
+    var bilingualMarkdown: String {
+        entries.map { "**\($0.time) · \($0.speaker)**  \n" + $0.body.replacingOccurrences(of: "\n", with: "  \n") }
+            .joined(separator: "\n\n") + "\n"
     }
 
     @Published var follow = true
@@ -64,6 +134,7 @@ struct TranscriptView: View {
     let setMic: (Bool) -> Void
     let toggle: () -> Void
     let folder: () -> Void
+    let saveTranslation: () -> Void
 
 
     private var live: Bool { model.started != nil }
@@ -116,6 +187,7 @@ struct TranscriptView: View {
                     .help("Mikrofon działa niezależnie od wyciszenia w aplikacji rozmowy.")
             }
             .padding(.horizontal, 22).padding(.bottom, 14)
+            translationControls
             Divider()
             ZStack {
                 Color(nsColor: .textBackgroundColor)
@@ -142,7 +214,7 @@ struct TranscriptView: View {
                 }
                 Spacer()
                 Button {
-                    let body = model.entries.map { "\($0.time) · \($0.speaker)\n\($0.text)" }.joined(separator: "\n\n")
+                    let body = model.entries.map { "\($0.time) · \($0.speaker)\n\($0.body)" }.joined(separator: "\n\n")
                     NSPasteboard.general.clearContents()
                     model.copied = NSPasteboard.general.setString(body, forType: .string)
                 } label: { Label(model.copied ? "Skopiowano" : "Kopiuj całość", systemImage: model.copied ? "checkmark" : "doc.on.doc") }
@@ -160,6 +232,66 @@ struct TranscriptView: View {
                     .disabled(model.busy != nil)
             }.labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 24).padding(.vertical, 14)
         }.background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var translationControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Toggle("Tłumacz na żywo", isOn: $model.translating)
+                    .toggleStyle(TranscriptSwitch()).fixedSize()
+                Picker("Na", selection: $model.target) {
+                    ForEach(Preview.languages.dropFirst(), id: \.0) { code, title in
+                        Text(title).tag(code)
+                    }
+                }.fixedSize()
+                Spacer()
+                if let job = model.jobs.first {
+                    ProgressView().controlSize(.small)
+                    Text(job.pair).foregroundStyle(.secondary)
+                } else if model.translatedCount > 0 && model.saved != nil && model.canConfigure {
+                    Button("Zapisz kopię", action: saveTranslation)
+                        .help("Zapisz oryginał z tłumaczeniami w historii")
+                } else {
+                    Menu("Pakiety") {
+                        ForEach(Preview.languages.dropFirst().filter { $0.0 != model.target }, id: \.0) { code, title in
+                            Button("\(title) → \(model.target.uppercased())") { model.prepare(code) }
+                        }
+                    }.fixedSize().help("Przygotuj pakiety Apple Translation przed spotkaniem")
+                }
+            }
+            if let notice = model.notice {
+                HStack {
+                    Text(notice).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button { model.notice = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Zamknij komunikat")
+                }
+            }
+        }
+        .padding(.horizontal, 22).padding(.bottom, 12)
+        .background {
+            if let job = model.jobs.first {
+                let source = Locale.Language(identifier: job.source)
+                let target = Locale.Language(identifier: job.target)
+                Color.clear
+                    .translationTask(source: source, target: target) { session in
+                        guard model.jobs.first?.id == job.id else { return }
+                        do {
+                            if let index = job.index {
+                                let result = try await session.translate(model.entries[index].text)
+                                model.complete(job, text: result.targetText)
+                            } else {
+                                try await session.prepareTranslation()
+                                model.complete(job, text: "")
+                            }
+                        } catch {
+                            guard !Task.isCancelled else { return }
+                            model.translationFailed(job, message: "Sprawdź pakiety Apple Translation. " + error.localizedDescription)
+                        }
+                    }
+                    .id(job.id)
+            }
+        }
     }
 
     private func signal(_ mic: Bool, _ title: String) -> some View {
@@ -191,6 +323,10 @@ struct TranscriptView: View {
                                 }
                                 Text(entry.text).font(.system(size: 16)).lineSpacing(4).textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
+                                if let translation = entry.translation {
+                                    Text(translation).font(.system(size: 15)).foregroundStyle(.blue)
+                                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -208,7 +344,7 @@ struct TranscriptView: View {
             .onChange(of: model.follow) { _, enabled in
                 if enabled { reader.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.entries.count, initial: true) { _, _ in
+            .onChange(of: model.entries.count + model.translatedCount, initial: true) { _, _ in
                 if model.follow { reader.scrollTo("end", anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {

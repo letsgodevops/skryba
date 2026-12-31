@@ -46,6 +46,11 @@ import AVFoundation
         let ids = scoped.flatMap { $0.bundleIDs }
         precondition(Set(ids).count == ids.count)
         defer { try? FileManager.default.removeItem(at: tmp) }
+        precondition(preview.target == "pl" && !preview.translating)
+        preview.translating = true
+        session.display = { time, speaker, line in
+            preview.append(.init(time: time, speaker: speaker, text: line.text), language: line.language)
+        }
         func feed(_ mic: Bool, _ name: String, to session: Transcript, duringSpeech: (() throws -> Void)? = nil) throws {
             let input = try AVAudioFile(forReading: cwd.appendingPathComponent("build/\(name).wav"))
             let buf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 160)!
@@ -69,6 +74,31 @@ import AVFoundation
         precondition(final.components(separatedBy: "Pozostali**").count == 2 && final.contains("speech recognition"))
         precondition(final.components(separatedBy: "rozpoznawania mowy").count == 2)
         precondition(final.contains("Freitag") && final.contains("Berlin"))
+        precondition(preview.jobs.map(\.source).sorted() == ["de", "en"])
+        while let job = preview.jobs.first {
+            preview.complete(job, text: "Test " + job.source)
+        }
+        precondition(preview.translatedCount == 2 && preview.entries.first?.translation == nil)
+        let copy = tmp.appendingPathComponent("Kopia.md")
+        try Transcript.saveCopy(preview.bilingualMarkdown, to: copy)
+        do {
+            try Transcript.saveCopy("overwrite", to: copy)
+            fatalError("Overwrote translated copy")
+        } catch is ArchiveError {}
+        let translated = try String(contentsOf: copy, encoding: .utf8)
+        precondition(translated.contains("PL · Test en") && translated.contains("PL · Test de") && translated.contains("speech recognition"))
+        let permissions = try FileManager.default.attributesOfItem(atPath: copy.path)
+        precondition(permissions[.posixPermissions] as? Int == 0o600)
+        try FileManager.default.removeItem(at: copy)
+        preview.prepare("en")
+        let stale = preview.jobs.first!
+        preview.target = "de"
+        preview.complete(stale, text: "")
+        precondition(preview.jobs.isEmpty && preview.notice == nil)
+        preview.append(.init(time: "10:00", speaker: "Ja", text: "Hello"), language: "en")
+        preview.translationFailed(preview.jobs.first!, message: "Test")
+        precondition(!preview.translating && preview.entries.last?.text == "Hello" && preview.notice != nil)
+        print("PASS • translation routing, copy, target change and failure")
         let attrs = try FileManager.default.attributesOfItem(atPath: session.url.path)
         precondition(attrs[.posixPermissions] as? Int == 0o600)
         let active = try ArchiveItem.list(in: tmp, excluding: session.url)

@@ -16,6 +16,8 @@ Paczka ma podpis ad hoc, bez certyfikatu Apple Developer ID i notaryzacji. macOS
 
 Ustawienia zmienisz w oknie transkrypcji lub pod ikoną ucha na pasku menu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
 
+- **Tłumacz na żywo** włącz w oknie lub pod ikoną ucha. Domyślny cel to polski. W oknie możesz też wybrać angielski lub niemiecki. Przed spotkaniem wybierz **Pakiety** i przygotuj potrzebne pary Apple Translation. Pierwsze pobranie wymaga internetu i zgody w macOS. Tłumaczenie działa na urządzeniu.
+- Skryba tłumaczy kolejne rozpoznane wypowiedzi po pauzie. Pomija język docelowy. Zmiana celu lub wyłączenie tłumaczenia anuluje oczekujące tłumaczenia. Oryginał zapisuje się niezależnie. Po **Stop** poczekaj na zakończenie tłumaczenia i wybierz **Zapisz kopię**, aby zachować obie wersje w osobnym pliku historii przed kolejną sesją.
 - **Auto-scroll** przewija podgląd do najnowszej wypowiedzi. Przewinięcie w górę wyłącza tę opcję. Włącz ją ponownie, aby wrócić do bieżącego tekstu.
 - Uzyskaj zgodę uczestników. Przeglądarka udostępnia dźwięk wszystkich kart. Tryb systemowy obejmuje także inne rozmowy i powiadomienia.
 - **Dołącz mój mikrofon** możesz przełączać także podczas transkrypcji w obu miejscach. Skryba zapisze końcówkę wypowiedzi i będzie dalej zapisywać dźwięk aplikacji w tym samym pliku. Źródło i język można zmienić po zatrzymaniu sesji.

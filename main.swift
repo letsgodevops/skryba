@@ -9,6 +9,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var toggleItem: NSMenuItem!
     private var sources: [NSMenuItem] = []
     private var micItem: NSMenuItem!
+    private var translateItem: NSMenuItem!
     private var choices: [NSMenuItem] = []
     private var capture: Capture?
     private var transcript: Transcript?
@@ -53,7 +54,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggle: { [weak self] in self?.toggle() }, folder: { [weak self] in
                 if let saved = self?.preview.saved { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
                 else { self?.folder() }
-            }))
+            }, saveTranslation: { [weak self] in self?.saveTranslation() }))
         host.sizingOptions = []
         window.contentView = host
         window.contentMinSize = NSSize(width: 550, height: 340)
@@ -79,6 +80,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         micItem = add("Dołącz mój mikrofon", #selector(toggleMic))
+        translateItem = add("Tłumacz na żywo", #selector(toggleTranslation))
         menu.addItem(.separator())
         for (code, title) in Preview.languages {
             let entry = add(title, #selector(selectLanguage(_:)))
@@ -98,6 +100,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectSource(_ sender: NSMenuItem) {
         guard let selected = sender.representedObject as? Source else { return }
         preview.source = selected
+    }
+
+    @objc private func toggleTranslation() {
+        preview.translating.toggle()
+        if preview.translating { show() }
     }
 
     @objc private func toggleMic() {
@@ -146,6 +153,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        translateItem.state = preview.translating ? .on : .off
+        translateItem.title = "Tłumacz na żywo · " + preview.target.uppercased()
         micItem.isEnabled = preview.canChangeMic
         micItem.state = preview.mic ? .on : .off
         for opt in sources {
@@ -203,12 +212,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try item.moveToTrash()
             if preview.saved?.standardizedFileURL == item.url.standardizedFileURL {
                 preview.saved = nil
-                preview.entries.removeAll()
+                preview.clearEntries()
                 preview.result = nil
                 update()
             }
         } catch { warn(error.localizedDescription) }
         refreshHistory()
+    }
+
+    private func saveTranslation() {
+        guard let saved = preview.saved, preview.canConfigure, preview.jobs.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Zapisz kopię z tłumaczeniami"
+        alert.addButton(withTitle: "Zapisz")
+        alert.addButton(withTitle: "Anuluj")
+        let field = nameField(alert, value: saved.deletingPathExtension().lastPathComponent + " – tłumaczenie")
+        while alert.runModal() == .alertFirstButtonReturn {
+            do {
+                let url = try ArchiveItem.path(field.stringValue, in: Transcript.directory)
+                try Transcript.saveCopy(preview.bilingualMarkdown, to: url)
+                history.reload(excluding: transcript?.url, select: url)
+                preview.notice = "Zapisano w historii: \(url.lastPathComponent)"
+                return
+            } catch { warn(error.localizedDescription) }
+        }
     }
 
     private func rename(_ item: ArchiveItem) {
@@ -291,14 +318,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             transcript = session
             preview.atBottom = true
             preview.copied = false
-            preview.entries.removeAll()
+            preview.clearEntries()
             preview.saved = nil
             preview.result = nil
             preview.heard.removeAll()
             update()
-            session.display = { [weak self] time, speaker, text in
+            session.display = { [weak self] time, speaker, line in
                 DispatchQueue.main.async {
-                    self?.preview.entries.append(.init(time: time, speaker: speaker, text: text))
+                    self?.preview.append(.init(time: time, speaker: speaker, text: line.text), language: line.language)
                 }
             }
             let fail: (String) -> Void = { [weak self] message in
