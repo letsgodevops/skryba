@@ -2,7 +2,15 @@
 
 # Skryba
 
+**Polski** · [English](README.en.md)
+
 Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku, angielsku i niemiecku. Wykorzystuje ScreenCaptureKit, TinyASR i TinyLID. Po instalacji działa offline.
+
+[Pobierz najnowszą wersję](https://github.com/letsgodevops/skryba/releases/latest) · Apple Silicon · macOS 15 lub nowszy
+
+![Transkrypcja rozmowy ze Slacka i tłumaczenie z angielskiego i niemieckiego na polski](Assets/translation.png)
+
+*Zrzut przedstawia fikcyjną rozmowę.*
 
 ## Instalacja
 
@@ -13,6 +21,8 @@ Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku, angiel
 Paczka ma podpis ad hoc, bez certyfikatu Apple Developer ID i notaryzacji. macOS może zablokować pierwsze uruchomienie. Na zarządzanym Macu obowiązują zasady organizacji.
 
 ## Obsługa
+
+![Wybór źródła, języka, mikrofonu i tłumaczenia](Assets/setup.png)
 
 Ustawienia zmienisz w oknie transkrypcji lub pod ikoną ucha na pasku menu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
 
@@ -50,9 +60,12 @@ ditto -c -k --keepParent --norsrc Skryba.app "$archive"
 shasum -a 256 "$archive" > SHA256SUMS.txt
 ```
 
+## Współpraca
+
+[Jak zgłaszać zmiany](CONTRIBUTING.md) · [Prywatne zgłaszanie luk](SECURITY.md)
+
 ## Licencja
 
 Kod Skryby jest dostępny na [licencji MIT](LICENSE). Copyright © 2026 LetsGoDevOps.
-
 
 [Licencje i źródła komponentów zewnętrznych](THIRD_PARTY.md)
