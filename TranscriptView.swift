@@ -1,0 +1,158 @@
+import SwiftUI
+
+@MainActor
+final class Preview: ObservableObject {
+    struct Entry: Identifiable {
+        let id = UUID()
+        let time: String
+        let speaker: String
+        let text: String
+    }
+
+    @Published var follow = true
+    @Published var copied = false
+    @Published var entries: [Entry] = []
+    @Published var source = "Zoom"
+    @Published var language = "Auto · PL / EN"
+    @Published var mic = true
+    @Published var heard = Set<Bool>()
+    @Published var started: Date?
+    @Published var busy: String?
+    @Published var result: String?
+    @Published var saved: URL?
+}
+
+struct TranscriptView: View {
+    @ObservedObject var model: Preview
+    let history: () -> Void
+    let toggle: () -> Void
+    let folder: () -> Void
+
+
+    private var live: Bool { model.started != nil }
+    private var empty: Bool { model.entries.isEmpty }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Transkrypcja").font(.system(size: 20, weight: .semibold))
+                    Text("\(model.source)   ·   \(model.language)").foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let busy = model.busy {
+                    ProgressView().controlSize(.small)
+                    Text(busy)
+                } else if let date = model.started {
+                    HStack(spacing: 7) {
+                        Circle().fill(.red).frame(width: 8, height: 8)
+                        Text("Na żywo").fontWeight(.medium)
+                        Text(date, style: .timer).monospacedDigit().fixedSize()
+                    }.padding(.horizontal, 12).padding(.vertical, 7).background(.red.opacity(0.09), in: Capsule())
+                } else if let result = model.result {
+                    Label(result, systemImage: model.saved == nil ? "info.circle" : "checkmark.circle.fill")
+                        .foregroundStyle(model.saved == nil ? Color.secondary : .green)
+                }
+            }.lineLimit(1).padding(.horizontal, 24).padding(.vertical, 18)
+            Divider()
+            ZStack {
+                Color(nsColor: .textBackgroundColor)
+                if empty {
+                    VStack(spacing: 10) {
+                        Image(systemName: live ? "waveform" : "text.bubble")
+                            .font(.system(size: 32, weight: .medium)).foregroundStyle(.indigo)
+                            .frame(width: 74, height: 74).background(.indigo.opacity(0.09), in: Circle()).padding(.bottom, 6)
+                        Text(live ? "Czekam na wypowiedź" : "Gotowe do transkrypcji").font(.title3.weight(.semibold))
+                        Text(live ? "Tekst pojawi się po krótkiej pauzie." : "Wybierz źródło w menu Skryba i kliknij Start.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    conversation
+                }
+            }
+            Divider()
+            HStack(spacing: 16) {
+                if live {
+                    signal(true, "Mikrofon")
+                    signal(false, "Aplikacja")
+                } else {
+                    Label(model.mic ? "Mikrofon włączony po starcie" : "Mikrofon wyłączony",
+                          systemImage: model.mic ? "mic" : "mic.slash").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    let body = model.entries.map { "\($0.time) · \($0.speaker)\n\($0.text)" }.joined(separator: "\n\n")
+                    NSPasteboard.general.clearContents()
+                    model.copied = NSPasteboard.general.setString(body, forType: .string)
+                } label: { Label(model.copied ? "Skopiowano" : "Kopiuj całość", systemImage: model.copied ? "checkmark" : "doc.on.doc") }
+                .disabled(empty).help("Kopiuj całą transkrypcję")
+                .task(id: model.copied) {
+                    if model.copied { try? await Task.sleep(for: .seconds(2)); model.copied = false }
+                }
+                Button(action: history) { Label("Historia", systemImage: "clock.arrow.circlepath").labelStyle(.titleAndIcon) }
+                    .help("Historia transkrypcji")
+                Button(action: folder) { Label("Otwórz folder", systemImage: "folder") }.help("Otwórz folder z zapisami")
+                Button(action: toggle) {
+                    Label(live ? "Stop" : "Start", systemImage: live ? "stop.fill" : "play.fill")
+                        .labelStyle(.titleAndIcon).frame(minWidth: 68)
+                }.buttonStyle(.borderedProminent).tint(live ? .red : .indigo).controlSize(.large)
+                    .disabled(model.busy != nil)
+            }.labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 24).padding(.vertical, 14)
+        }.background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func signal(_ mic: Bool, _ title: String) -> some View {
+        let off = mic && !model.mic
+        let received = model.heard.contains(mic)
+        let state = off ? "wyłączony" : received ? "wykryto sygnał" : "oczekiwanie na sygnał"
+        return HStack(spacing: 6) {
+            Image(systemName: off ? "mic.slash" : mic ? "mic.fill" : "speaker.wave.2.fill")
+                .foregroundStyle(off ? Color.secondary : received ? .green : .orange)
+            Text(title).foregroundStyle(.secondary)
+        }.help("\(title) · \(state)").accessibilityElement(children: .combine).accessibilityValue(state)
+    }
+
+    private var conversation: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    ForEach(model.entries) { entry in
+                        let mine = entry.speaker == "Ja"
+                        let color: Color = mine ? .indigo : .teal
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: mine ? "person.fill" : entry.speaker == "Mac" ? "speaker.wave.2.fill" : "person.2.fill")
+                                .font(.system(size: 15)).foregroundStyle(color)
+                                .frame(width: 34, height: 34).background(color.opacity(0.12), in: Circle())
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 10) {
+                                    Text(entry.speaker).font(.system(size: 14, weight: .semibold))
+                                    Text(entry.time).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                Text(entry.text).font(.system(size: 16)).lineSpacing(4).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }.padding(.horizontal, 26).padding(.top, 24)
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 36 }
+                action: { _, bottom in model.follow = bottom }
+            .onChange(of: model.entries.count) { _, _ in
+                if model.follow { reader.scrollTo("end", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottom) {
+                if !model.follow {
+                    Button { reader.scrollTo("end", anchor: .bottom) } label: {
+                        Label("Najnowsza wypowiedź", systemImage: "arrow.down")
+                    }.controlSize(.large).padding(.bottom, 12)
+                }
+            }
+        }
+    }
+}

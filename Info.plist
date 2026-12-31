@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Skryba</string>
+	<key>CFBundleExecutable</key>
+	<string>Skryba</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.tinyasr.zoom</string>
+	<key>CFBundleName</key>
+	<string>Skryba</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.6</string>
+	<key>CFBundleVersion</key>
+	<string>9</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Dźwięk wybranej aplikacji lub całego Maca trafia do lokalnej transkrypcji.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Twój głos trafia do lokalnej transkrypcji jako „Ja”, także po wyciszeniu w aplikacji rozmowy.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>ScreenCaptureKit udostępnia dźwięk wybranej aplikacji lub całego Maca. Aplikacja nie zapisuje obrazu ani audio.</string>
+</dict>
+</plist>

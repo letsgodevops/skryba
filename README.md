@@ -1,0 +1,47 @@
+# Skryba
+
+Aplikacja na pasek menu macOS do lokalnej transkrypcji rozmów po polsku i angielsku. Wykorzystuje ScreenCaptureKit, TinyASR i TinyLID. Po instalacji działa offline.
+
+## Instalacja
+
+1. Na Macu z Apple Silicon i macOS 15 lub nowszym pobierz ZIP oraz `SHA256SUMS.txt` z [najnowszego wydania](https://github.com/letsgodevops/skryba/releases/latest).
+2. W katalogu pobierania uruchom `shasum -a 256 -c SHA256SUMS.txt`. Sprawdź, czy wynik to `OK`.
+3. Rozpakuj ZIP, przenieś `Skryba.app` do folderu Aplikacje i otwórz. Jeśli masz wcześniejszą wersję, najpierw zakończ transkrypcję i zamknij aplikację.
+
+Paczka ma podpis ad hoc, bez certyfikatu Apple Developer ID i notaryzacji. macOS może zablokować pierwsze uruchomienie. Na zarządzanym Macu obowiązują zasady organizacji.
+
+## Obsługa
+
+Kliknij ikonę ucha na pasku menu. Wybierz Zoom, Slack, Chrome, Safari, Zen lub cały dźwięk Maca. Wybierz język albo tryb automatyczny, ustaw mikrofon i kliknij **Start**. Przy pierwszym uruchomieniu zezwól na dostęp do dźwięku systemowego i nagrywania ekranu oraz, jeśli używasz mikrofonu, na dostęp do mikrofonu.
+
+- Uzyskaj zgodę uczestników. Przeglądarka udostępnia dźwięk wszystkich kart. Tryb systemowy obejmuje także inne rozmowy i powiadomienia.
+- Mikrofon działa niezależnie od wyciszenia w aplikacji spotkania. Zamknięcie podglądu nie zatrzymuje sesji. Wybierz **Stop**.
+- Skryba rozdziela głos z mikrofonu i dźwięk aplikacji. Nie identyfikuje poszczególnych uczestników. Zmiana języka w środku wypowiedzi może obniżyć dokładność.
+- Pliki Markdown trafiają do `~/Skryba`. Aplikacja nie zapisuje audio ani obrazu. Historia umożliwia wyszukiwanie w nazwach i treści wszystkich lub zaznaczonych rozmów, zmianę nazw i przenoszenie plików do Kosza.
+
+## Budowanie ze źródeł
+
+Potrzebujesz Apple Silicon, narzędzi Xcode Command Line Tools z SDK macOS 15 lub nowszym oraz stabilnego Rust z Cargo obsługującego edycję 2024. Testy korzystają z głosów systemowych Zosia i Samantha.
+
+```sh
+./setup.sh
+./build.sh
+./test.sh
+open build/Skryba.app
+```
+
+Skrypt przygotowawczy pobiera wskazaną wersję silnika i cztery potrzebne modele z GitHub. Kompilacja działa offline. Testy używają syntetycznej mowy i plików tymczasowych. Nie wymagają spotkania ani dostępu do mikrofonu.
+
+## Paczka wydania
+
+Po kompilacji i testach wykonaj w katalogu repozytorium poniższe polecenia.
+
+```sh
+cd build
+version=$(plutil -extract CFBundleShortVersionString raw Skryba.app/Contents/Info.plist)
+archive="Skryba-$version-macOS-arm64.zip"
+ditto -c -k --keepParent --norsrc Skryba.app "$archive"
+shasum -a 256 "$archive" > SHA256SUMS.txt
+```
+
+[Licencje i źródła komponentów zewnętrznych](THIRD_PARTY.md)

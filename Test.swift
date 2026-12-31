@@ -1,0 +1,71 @@
+import Foundation
+import AVFoundation
+
+@main struct Test {
+    static func main() async throws {
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let session = try Transcript(resources: cwd.appendingPathComponent("build/Skryba.app/Contents/Resources"), language: "auto", source: .slack, folder: tmp)
+        precondition(session.url.lastPathComponent.hasPrefix("Slack "))
+        precondition(Source.system.bundleIDs.isEmpty)
+        let scoped = Source.allCases.filter { $0 != .system }
+        precondition(scoped.allSatisfy { !$0.bundleIDs.isEmpty })
+        let ids = scoped.flatMap { $0.bundleIDs }
+        precondition(Set(ids).count == ids.count)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        func feed(_ mic: Bool, _ name: String) throws {
+            let input = try AVAudioFile(forReading: cwd.appendingPathComponent("build/\(name).wav"))
+            let buf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 160)!
+            while input.framePosition < input.length {
+                try input.read(into: buf)
+                try session.push(mic, Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength))))
+            }
+        }
+        try feed(true, "proba")
+        try session.push(true, [Float](repeating: 0, count: 16000))
+        let live = try String(contentsOf: session.url, encoding: .utf8)
+        print(live)
+        precondition(live.contains("Ja**") && live.contains("rozpoznawania mowy"))
+        try feed(false, "english")
+        try session.finish()
+        let final = try String(contentsOf: session.url, encoding: .utf8)
+        print(final.dropFirst(live.count))
+        precondition(final.contains("Pozostali**") && final.contains("speech recognition"))
+        precondition(final.components(separatedBy: "rozpoznawania mowy").count == 2)
+        let attrs = try FileManager.default.attributesOfItem(atPath: session.url.path)
+        precondition(attrs[.posixPermissions] as? Int == 0o600)
+        let active = try ArchiveItem.list(in: tmp, excluding: session.url)
+        precondition(active.isEmpty)
+        let items = try ArchiveItem.list(in: tmp)
+        precondition(items.count == 1)
+        let renamed = try items[0].rename("Rozmowa zespołu.md")
+        let check = try ArchiveItem.list(in: tmp)
+        let contents = try check[0].read()
+        precondition(check[0].title == "Rozmowa zespołu" && contents == final)
+        try Data("existing".utf8).write(to: tmp.appendingPathComponent("Zajęta.md"))
+        for bad in ["../inne", ".hidden", "", "Zajęta", "a/b", "x:y"] {
+            do { _ = try check[0].rename(bad); fatalError("Invalid name accepted") }
+            catch is ArchiveError {}
+        }
+        let existing = try String(contentsOf: tmp.appendingPathComponent("Zajęta.md"), encoding: .utf8)
+        precondition(existing == "existing" && FileManager.default.fileExists(atPath: renamed.path))
+        let named = try Transcript(resources: cwd.appendingPathComponent("build/Skryba.app/Contents/Resources"), language: "pl", source: .zoom, name: "Test", folder: tmp)
+        precondition(named.url.lastPathComponent == "Test.md")
+        try named.finish()
+        precondition(!FileManager.default.fileExists(atPath: named.url.path))
+        let all = try ArchiveItem.list(in: tmp)
+        let match = try await ArchiveItem.search(all, term: "SPEECH RECOGNITION", checked: [])
+        precondition(match.hits == [renamed])
+        let scopedResult = try await ArchiveItem.search(all, term: "speech", checked: [tmp.appendingPathComponent("Zajęta.md")])
+        precondition(scopedResult.hits.isEmpty)
+        let byName = try await ArchiveItem.search(all, term: "zajeta", checked: Set(all.map(\.id)))
+        precondition(byName.hits.count == 1)
+        try FileManager.default.moveItem(at: renamed, to: tmp.appendingPathComponent("moved.md"))
+        try Data("replacement".utf8).write(to: renamed)
+        do { try check[0].moveToTrash(); fatalError("Replaced file accepted") }
+        catch is ArchiveError {}
+        precondition(FileManager.default.fileExists(atPath: renamed.path))
+        print("PASS • full text search, checked scope, title, stale file")
+        print("PASS • history, rename, collision, active exclusion, custom name")
+    }
+}

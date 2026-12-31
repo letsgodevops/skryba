@@ -1,0 +1,160 @@
+import AppKit
+import AVFoundation
+import ScreenCaptureKit
+
+private struct CaptureError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let queue: DispatchQueue
+    private let audio: (Bool, [Float]) -> Void
+    private let failure: (String) -> Void
+    // Each capture owns one session. All stream state and both converters live on queue.
+    private var active: SCStream?
+    private var sourceExit: DispatchSourceProcess?
+    private var failed = false
+    private let microphone = AudioResampler()
+    private let playback = AudioResampler()
+
+    init(queue: DispatchQueue, audio: @escaping (Bool, [Float]) -> Void, failure: @escaping (String) -> Void) {
+        self.queue = queue
+        self.audio = audio
+        self.failure = failure
+    }
+
+    func start(source: Source, includeMic: Bool) async throws {
+        let ids = source.bundleIDs
+        if source != .system && !ids.contains(where: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }) {
+            throw CaptureError("Uruchom aplikację \(source.rawValue) i ponownie kliknij Start.")
+        }
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.current
+        } catch {
+            throw CaptureError("Sprawdź dostęp do nagrywania ekranu i dźwięku systemowego w Ustawieniach systemowych › Prywatność i ochrona. Uruchom aplikację ponownie. \(error.localizedDescription)")
+        }
+        guard let display = content.displays.first else { throw CaptureError("Brak dostępnego wyświetlacza.") }
+        let filter: SCContentFilter
+        let owner: pid_t?
+        if source == .system {
+            filter = SCContentFilter(display: display, excludingWindows: [])
+            owner = nil
+        } else {
+            let apps = ids.flatMap { id in content.applications.filter { $0.bundleIdentifier == id } }
+            guard let first = apps.first, first.bundleIdentifier == ids.first || source == .zoom else {
+                throw CaptureError("Nie znaleziono źródła \(source.rawValue). Otwórz okno aplikacji i ponów próbę.")
+            }
+            filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
+            owner = first.processID
+        }
+        if includeMic {
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                throw CaptureError("Zezwól na dostęp do mikrofonu w Ustawieniach systemowych › Prywatność i ochrona › Mikrofon albo wyłącz mikrofon w menu Skryba.")
+            }
+        }
+        let config = SCStreamConfiguration()
+        config.capturesAudio = true
+        config.captureMicrophone = includeMic
+        config.excludesCurrentProcessAudio = true
+        config.channelCount = 1
+        config.sampleRate = 48_000
+        // ScreenCaptureKit requires a display filter. No screen output is registered.
+        config.width = 16
+        config.height = 16
+        config.minimumFrameInterval = CMTime(seconds: 1, preferredTimescale: 1)
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        if includeMic { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
+        queue.sync { active = stream }
+        do {
+            try await stream.startCapture()
+        } catch {
+            queue.sync { active = nil }
+            throw CaptureError("Nie udało się uruchomić przechwytywania dźwięku (\(source.rawValue)). \(error.localizedDescription)")
+        }
+        guard let owner else { return }
+        queue.sync {
+            let exit = DispatchSource.makeProcessSource(identifier: owner, eventMask: .exit, queue: queue)
+            exit.setEventHandler { [weak self] in self?.report("Aplikacja \(source.rawValue) zakończyła działanie.") }
+            sourceExit = exit
+            exit.activate()
+        }
+    }
+
+    func stop() async throws {
+        let stream = queue.sync { () -> SCStream? in
+            sourceExit?.cancel()
+            sourceExit = nil
+            defer { active = nil }
+            return active
+        }
+        try await stream?.stopCapture()
+    }
+
+    private func report(_ message: String) {
+        guard active != nil, !failed else { return }
+        failed = true
+        failure(message)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        queue.async {
+            guard self.active === stream else { return }
+            self.report("Przerwano przechwytywanie dźwięku. \(error.localizedDescription)")
+            self.active = nil
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard active === stream, !failed, type == .microphone || type == .audio,
+              sample.isValid, sample.numSamples > 0 else { return }
+        let local = type == .microphone
+        do {
+            let samples = try (local ? microphone : playback).convert(sample)
+            if !samples.isEmpty { audio(local, samples) }
+        } catch {
+            report("\(local ? "Mikrofon" : "Dźwięk aplikacji") — \(error.localizedDescription)")
+        }
+    }
+}
+
+private final class AudioResampler {
+    private let target = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+    private var converter: AVAudioConverter?
+
+    func convert(_ sample: CMSampleBuffer) throws -> [Float] {
+        let count = sample.numSamples
+        guard let description = sample.formatDescription,
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description),
+              let format = AVAudioFormat(streamDescription: asbd), format.sampleRate > 0,
+              let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else {
+            throw CaptureError("Nieobsługiwany format dźwięku.")
+        }
+        input.frameLength = input.frameCapacity
+        let code = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count), into: input.mutableAudioBufferList)
+        guard code == noErr else { throw CaptureError("Błąd odczytu dźwięku (\(code)).") }
+        if converter?.inputFormat != format {
+            converter = AVAudioConverter(from: format, to: target)
+        }
+        let capacity = AVAudioFrameCount(ceil(Double(count) * target.sampleRate / format.sampleRate)) + 32
+        guard let converter, let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
+            throw CaptureError("Nie można przygotować konwersji dźwięku.")
+        }
+        var supplied = false
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, flag in
+            if supplied { flag.pointee = .noDataNow; return nil }
+            supplied = true
+            flag.pointee = .haveData
+            return input
+        }
+        if let error { throw error }
+        guard status != .error, let data = output.floatChannelData else {
+            throw CaptureError("Błąd konwersji dźwięku do 16 kHz.")
+        }
+        return Array(UnsafeBufferPointer(start: data[0], count: Int(output.frameLength)))
+    }
+}
